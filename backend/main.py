@@ -630,7 +630,7 @@ def get_files():
 
 
 
-@app.get("/api/index", dependencies=[Depends(require_access_token)])
+@app.get("/api/index", dependencies=[Depends(require_session)])
 def get_project_index(path: str = Query(".", min_length=1, max_length=240)):
     try:
         return build_project_index(path)
@@ -638,7 +638,7 @@ def get_project_index(path: str = Query(".", min_length=1, max_length=240)):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.get("/api/search", dependencies=[Depends(require_access_token)])
+@app.get("/api/search", dependencies=[Depends(require_session)])
 def search_project(
     query: str = Query(..., min_length=1, max_length=200),
     path: str = Query(".", min_length=1, max_length=240),
@@ -650,7 +650,7 @@ def search_project(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.get("/api/file", dependencies=[Depends(require_access_token)])
+@app.get("/api/file", dependencies=[Depends(require_session)])
 def get_file(path: str = Query(..., min_length=1, max_length=240)):
     try:
         file = safe_path(path)
@@ -667,7 +667,7 @@ def get_file(path: str = Query(..., min_length=1, max_length=240)):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.put("/api/file", dependencies=[Depends(require_access_token)])
+@app.put("/api/file", dependencies=[Depends(require_session)])
 def put_file(request: FileWriteRequest):
     try:
         result = write_file(request.path, request.content)
@@ -676,7 +676,7 @@ def put_file(request: FileWriteRequest):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.post("/api/chat", dependencies=[Depends(require_access_token)])
+@app.post("/api/chat", dependencies=[Depends(require_session)])
 def chat(request: ChatRequest):
     if client is None:
         raise HTTPException(status_code=503, detail="Gemini is not configured. Add GEMINI_API_KEY to the backend environment.")
