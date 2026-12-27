@@ -52,3 +52,51 @@ def test_large_code_rejected():
     try: run_code("python","x"*50001)
     except ValueError as exc: assert "50 KB" in str(exc)
     else: raise AssertionError("Oversized code accepted")
+
+
+
+def test_runner_maps_piston_success_response(monkeypatch):
+    import json
+    import runner
+
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, limit):
+            return json.dumps({"run": {"stdout": "hello\\n", "stderr": "", "code": 0, "signal": None}}).encode()
+
+    captured = {}
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["payload"] = json.loads(request.data.decode())
+        return FakeResponse()
+
+    monkeypatch.setenv("PISTON_API_URL", "http://private-piston:2000")
+    monkeypatch.setattr(runner.urllib.request, "urlopen", fake_urlopen)
+    result = runner.run_code("python", "print('hello')", "input")
+    assert captured["url"] == "http://private-piston:2000/api/v2/execute"
+    assert captured["payload"]["stdin"] == "input"
+    assert captured["payload"]["run_memory_limit"] == 128 * 1024 * 1024
+    assert result["stdout"] == "hello\\n"
+    assert result["status"] == "success"
+
+
+def test_runner_returns_compile_stage_error(monkeypatch):
+    import json
+    import runner
+
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, limit):
+            return json.dumps({
+                "compile": {"output": "syntax error", "code": 1, "signal": None},
+                "run": {"stdout": "", "stderr": "", "code": None, "signal": None}
+            }).encode()
+
+    monkeypatch.setenv("PISTON_API_URL", "http://private-piston:2000")
+    monkeypatch.setattr(runner.urllib.request, "urlopen", lambda request, timeout: FakeResponse())
+    result = runner.run_code("cpp", "not valid C++")
+    assert result["stage"] == "compile"
+    assert result["status"] == "error"
+    assert "syntax error" in result["compileOutput"]
