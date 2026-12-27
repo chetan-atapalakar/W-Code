@@ -4,16 +4,18 @@
 
 W-Code is a coding-focused agent workspace designed to help developers understand a codebase, plan changes, edit files and iterate on implementation with an AI assistant.
 
-## Current release: 0.1 foundation
+## Current release: 0.2 workspace foundation
 
 - React + TypeScript coding workspace
 - Monaco code editor
 - Gemini-powered FastAPI backend
-- Workspace-scoped file tools: list, read and write
+- Live workspace file explorer with file open, edit and save
+- Workspace-scoped agent tools: list, read and write
+- API endpoints connecting Monaco to real workspace files
 - Responsive layout for desktop and mobile
 - Initial CüS Studio visual system: warm off-white, ink black and lime green
 
-> This is an early developer release. Terminal execution, Git operations, test orchestration, autonomous debugging and deployment workflows are planned, not yet implemented.
+> This is an early developer release. Terminal execution, Git operations, test orchestration, autonomous debugging and deployment workflows are planned, not yet implemented. The editor currently edits files in the backend workspace, not directly in the GitHub repository.
 
 ## Requirements
 
@@ -60,6 +62,13 @@ npm run dev
 ```
 
 In GitHub Codespaces, open port 5173 for the app. Keep port 8000 private.
+
+## Workspace file API
+
+- `GET /api/files` — list editable workspace files
+- `GET /api/file?path=src/main.py` — read one file
+- `PUT /api/file` — save a JSON object containing `path` and `content`
+- The editor refreshes the active file and explorer after agent tasks.
 
 ## Workspace safety
 
