@@ -150,3 +150,31 @@ def test_project_index_rejects_traversal_and_requires_workspace_token(api, monke
     assert api.get("/api/index").status_code == 401
     authorized = api.get("/api/index", headers={"X-W-Code-Token": "test-token"})
     assert authorized.status_code == 200
+
+
+
+def test_languages_endpoint_returns_five_phase_one_languages(api):
+    response = api.get("/api/languages")
+    assert response.status_code == 200
+    assert {item["id"] for item in response.json()["languages"]} == {"python", "javascript", "java", "c", "cpp"}
+
+
+def test_run_endpoint_fails_closed_without_private_runner(api, monkeypatch):
+    monkeypatch.delenv("PISTON_API_URL", raising=False)
+    response = api.post("/api/run", json={"language": "python", "code": "print('hello')"})
+    assert response.status_code == 503
+    assert "Private Piston runner is not configured" in response.json()["detail"]
+
+
+def test_run_endpoint_rejects_unknown_language(api):
+    response = api.post("/api/run", json={"language": "unknown", "code": "hello"})
+    assert response.status_code == 400
+
+
+def test_session_cookie_is_http_only_and_secure(api):
+    response = api.post("/api/auth/login", json={"password": "test-owner-password-123"})
+    assert response.status_code == 200
+    cookie = response.headers.get("set-cookie", "").lower()
+    assert "httponly" in cookie
+    assert "secure" in cookie
+    assert "samesite=strict" in cookie
