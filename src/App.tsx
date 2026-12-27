@@ -47,7 +47,7 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch("/api/health").then(r => setApiOnline(r.ok)).catch(() => setApiOnline(false));
+    fetch("/api/health").then(r => r.json()).then(data => setApiOnline(data.status === "online")).catch(() => setApiOnline(false));
   }, []);
 
   async function sendPrompt(text = prompt) {
