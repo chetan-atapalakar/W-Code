@@ -8,12 +8,9 @@ import {
 } from "lucide-react";
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
-const RAW_API_BASE_URL = ((import.meta as any).env?.VITE_API_BASE_URL as string | undefined) || "";
-const API_BASE_URL = RAW_API_BASE_URL.endsWith("/") ? RAW_API_BASE_URL.slice(0, -1) : RAW_API_BASE_URL;
-
 function apiFetch(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers || {});
-  return fetch(`${API_BASE_URL}${path}`, { ...init, headers, credentials: "include" });
+  return fetch(path, { ...init, headers, credentials: "include" });
 }
 type FileItem = { name: string; path: string; language: string };
 
