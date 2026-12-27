@@ -111,6 +111,11 @@ def safe_path(relative_path: str) -> Path:
         raise ValueError("Use a safe path relative to the project workspace.")
     if is_blocked(candidate):
         raise ValueError("That path is protected.")
+    cursor = WORKSPACE
+    for part in candidate.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError("Symbolic links are not allowed in the workspace.")
     target = (WORKSPACE / candidate).resolve()
     if not target.is_relative_to(WORKSPACE):
         raise ValueError("Path escapes the W-Code workspace.")
