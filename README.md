@@ -23,38 +23,38 @@ Requirements: Node.js 22+, Python 3.12+, and a Gemini API key.
 
 ### 1. Backend
 
-\`\`\`bash
+```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\\Scripts\\activate
+# Windows: .venv\Scripts\activate
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 cp .env.example .env
-\`\`\`
+```
 
 Set your key in backend/.env:
 
-\`\`\`env
+```env
 GEMINI_API_KEY=your_key_here
 GEMINI_MODEL=gemini-3.5-flash
 W_CODE_ACCESS_TOKEN=
 ALLOWED_ORIGINS=http://localhost:5173
-\`\`\`
+```
 
 Start the backend:
 
-\`\`\`bash
+```bash
 uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-\`\`\`
+```
 
 ### 2. Frontend
 
 In a second terminal, from the repository root:
 
-\`\`\`bash
+```bash
 npm install
 npm run dev
-\`\`\`
+```
 
 Vite proxies /api requests to http://127.0.0.1:8000 during local development.
 
@@ -76,9 +76,9 @@ Import this repository into Vercel with the Vite framework preset. Set the build
 
 Add this environment variable before building:
 
-\`\`\`env
+```env
 VITE_API_BASE_URL=https://your-w-code-api.onrender.com
-\`\`\`
+```
 
 Replace the example value with the actual Render backend URL. Redeploy after changing Vercel environment variables.
 
@@ -102,12 +102,12 @@ Read docs/OPEN_SOURCE_AGENT_FOUNDATION.md for the projects reviewed, license not
 
 ## Run tests
 
-\`\`\`bash
+```bash
 pip install -r backend/requirements-dev.txt
 pytest -q backend/tests
 npm install
 npm run build
-\`\`\`
+```
 
 **W-Code — Engineering with intelligence.**  
 By CüS Studio®.
