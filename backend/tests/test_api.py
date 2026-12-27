@@ -12,10 +12,13 @@ import main
 def api(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "WORKSPACE", tmp_path)
     monkeypatch.setattr(main, "client", None)
-    monkeypatch.setattr(main, "ACCESS_TOKEN", None)
-    monkeypatch.setattr(main, "REQUIRE_ACCESS_TOKEN", False)
+    monkeypatch.setattr(main.auth_manager, "password_hash", __import__("security").password_hash("test-owner-password-123"))
+    monkeypatch.setattr(main.auth_manager, "session_secret", "test-session-secret-which-is-long-enough-123456")
+    monkeypatch.setattr(main, "APP_ORIGIN", "http://testserver")
     tmp_path.mkdir(exist_ok=True)
-    with TestClient(main.app) as test_client:
+    with TestClient(main.app, base_url="http://testserver", headers={"Origin": "http://testserver"}) as test_client:
+        login = test_client.post("/api/auth/login", json={"password": "test-owner-password-123"})
+        assert login.status_code == 200
         yield test_client
 
 
@@ -52,13 +55,16 @@ def test_protected_paths_are_rejected(path, api):
     assert response.status_code == 400
 
 
-def test_workspace_routes_require_access_token_when_configured(api, monkeypatch):
-    monkeypatch.setattr(main, "ACCESS_TOKEN", "test-token")
-    response = api.get("/api/files")
-    assert response.status_code == 401
+def test_workspace_routes_require_a_valid_session(api):
+    assert api.get("/api/files").status_code == 200
+    api.post("/api/auth/logout")
+    assert api.get("/api/files").status_code == 401
 
-    authorized = api.get("/api/files", headers={"X-W-Code-Token": "test-token"})
-    assert authorized.status_code == 200
+
+def test_login_rejects_wrong_password(api):
+    client = TestClient(main.app, base_url="http://testserver", headers={"Origin": "http://testserver"})
+    response = client.post("/api/auth/login", json={"password": "wrong-password"})
+    assert response.status_code == 401
 
 
 def test_chat_returns_clear_error_without_gemini_key(api):
