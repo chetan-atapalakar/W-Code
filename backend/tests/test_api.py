@@ -14,9 +14,9 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "client", None)
     monkeypatch.setattr(main.auth_manager, "password_hash", __import__("security").password_hash("test-owner-password-123"))
     monkeypatch.setattr(main.auth_manager, "session_secret", "test-session-secret-which-is-long-enough-123456")
-    monkeypatch.setattr(main, "APP_ORIGIN", "http://testserver")
+    monkeypatch.setattr(main, "APP_ORIGIN", "https://testserver")
     tmp_path.mkdir(exist_ok=True)
-    with TestClient(main.app, base_url="http://testserver", headers={"Origin": "http://testserver"}) as test_client:
+    with TestClient(main.app, base_url="https://testserver", headers={"Origin": "https://testserver"}) as test_client:
         login = test_client.post("/api/auth/login", json={"password": "test-owner-password-123"})
         assert login.status_code == 200
         yield test_client
@@ -62,7 +62,7 @@ def test_workspace_routes_require_a_valid_session(api):
 
 
 def test_login_rejects_wrong_password(api):
-    client = TestClient(main.app, base_url="http://testserver", headers={"Origin": "http://testserver"})
+    client = TestClient(main.app, base_url="https://testserver", headers={"Origin": "https://testserver"})
     response = client.post("/api/auth/login", json={"password": "wrong-password"})
     assert response.status_code == 401
 
