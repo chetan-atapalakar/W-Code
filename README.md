@@ -4,12 +4,14 @@
 
 W-Code is a coding-focused agent workspace that helps you inspect a project, search source files, make code edits, and continue a multi-turn development task with Gemini.
 
-## Current release: 0.3 agent foundation
+## Current release: 0.4 project intelligence
 
 - React + TypeScript coding workspace with Monaco Editor
 - FastAPI backend with Gemini tool-calling
 - Multi-turn chat context sent to the model
 - Bounded multi-step agent loop
+- Bounded project index with languages, entry points, imports, and key symbols
+- Lexical relevance search to locate files before reading or editing
 - Workspace tools: list, read, write, and search files
 - Path traversal and sensitive-file protections
 - Optional server-side access token, required automatically on Render
@@ -88,7 +90,7 @@ The included Render Blueprint uses the free service plan. Its local filesystem i
 
 ## Agent safety and scope
 
-W-Code currently edits text files within its assigned workspace. It does **not** execute shell commands, run tests itself, perform Git commits, or deploy user projects. The agent must not claim those operations were completed.
+The project index reads only supported UTF-8 text files, skips protected paths and symlinks, and is capped at 250 files, 2 MB total, and 100 KB per file. Relevance search is lightweight lexical ranking, not embeddings.\n\nW-Code currently edits text files within its assigned workspace. It does **not** execute shell commands, run tests itself, perform Git commits, or deploy user projects. The agent must not claim those operations were completed.
 
 Read docs/OPEN_SOURCE_AGENT_FOUNDATION.md for the projects reviewed, license notes, and the next safe execution layer.
 
@@ -96,6 +98,8 @@ Read docs/OPEN_SOURCE_AGENT_FOUNDATION.md for the projects reviewed, license not
 
 - GET /api/health — service and model configuration status
 - GET /api/files — list workspace files
+- GET /api/index?path=. — build a safe, bounded project map
+- GET /api/search?query=profile — find relevant project files
 - GET /api/file?path=src/main.py — read a workspace file
 - PUT /api/file — save a JSON body with path and content
 - POST /api/chat — run the Gemini tool-calling agent
