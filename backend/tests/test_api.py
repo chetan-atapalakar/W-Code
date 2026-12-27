@@ -92,6 +92,12 @@ def test_project_index_reports_languages_entry_points_and_symbols(api, tmp_path)
     (tmp_path / "README.md").write_text("# Demo project\n", encoding="utf-8")
     (tmp_path / ".env").write_text("SECRET=do-not-index\n", encoding="utf-8")
 
+    (tmp_path / ".npmrc").write_text("//registry.example/:_authToken=private\n", encoding="utf-8")
+    private_dir = tmp_path / ".ssh"
+    private_dir.mkdir()
+    (private_dir / "id_ed25519").write_text("private-key-material", encoding="utf-8")
+    (tmp_path / "service-account.json").write_text('{"private_key":"private"}', encoding="utf-8")
+
     response = api.get("/api/index")
     assert response.status_code == 200
     payload = response.json()
@@ -99,6 +105,9 @@ def test_project_index_reports_languages_entry_points_and_symbols(api, tmp_path)
     assert "README.md" in paths
     assert "src/profiles.py" in paths
     assert ".env" not in paths
+    assert ".npmrc" not in paths
+    assert ".ssh/id_ed25519" not in paths
+    assert "service-account.json" not in paths
     assert payload["languages"]["python"] == 1
     profile = next(item for item in payload["files"] if item["path"] == "src/profiles.py")
     assert "CustomerProfile" in profile["symbols"]
