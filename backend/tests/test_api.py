@@ -65,3 +65,16 @@ def test_chat_returns_clear_error_without_gemini_key(api):
     response = api.post("/api/chat", json={"message": "Explain this project"})
     assert response.status_code == 503
     assert "GEMINI_API_KEY" in response.json()["detail"]
+
+
+def test_symlink_paths_are_rejected(api, tmp_path):
+    outside = tmp_path.parent / "outside-secret.txt"
+    outside.write_text("do not expose", encoding="utf-8")
+    link = tmp_path / "shortcut.txt"
+    try:
+        link.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable on this runner.")
+    response = api.get("/api/file", params={"path": "shortcut.txt"})
+    assert response.status_code == 400
+    assert "Symbolic links" in response.json()["detail"]
