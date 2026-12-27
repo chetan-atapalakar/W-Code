@@ -143,13 +143,10 @@ def test_project_search_ranks_relevant_files(api, tmp_path):
     assert "CustomerProfile" in results[0]["symbols"]
 
 
-def test_project_index_rejects_traversal_and_requires_workspace_token(api, monkeypatch):
+def test_project_index_rejects_traversal_and_requires_workspace_session(api):
     assert api.get("/api/index", params={"path": ".."}).status_code == 400
-
-    monkeypatch.setattr(main, "ACCESS_TOKEN", "test-token")
+    api.post("/api/auth/logout")
     assert api.get("/api/index").status_code == 401
-    authorized = api.get("/api/index", headers={"X-W-Code-Token": "test-token"})
-    assert authorized.status_code == 200
 
 
 
