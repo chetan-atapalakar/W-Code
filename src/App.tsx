@@ -3,7 +3,7 @@ import Editor from "@monaco-editor/react";
 import {
   Activity, ArrowUp, Bot, Braces, Check, ChevronDown, ChevronRight,
   CircleDot, Code2, File, FileCode2, Folder, FolderOpen, GitBranch,
-  History, Menu, MoreHorizontal, Save, Search, Settings2, ShieldCheck,
+  History, LogOut, Menu, MoreHorizontal, Save, Search, Settings2, ShieldCheck,
   Sparkles, Terminal, X
 } from "lucide-react";
 
@@ -187,6 +187,19 @@ export default function App() {
     }
   }
 
+  async function logoutWorkspace() {
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      setAuthenticated(false);
+      setFiles([]);
+      setActiveFile("");
+      setCode("");
+      setDirty(false);
+      setNotice("You have been signed out.");
+    }
+  }
+
   async function unlockWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const password = loginInput;
@@ -225,7 +238,7 @@ export default function App() {
         <div className="top-actions">
           <span className="branch-chip"><GitBranch size={13}/> workspace</span>
           <span className="connection"><i className={apiOnline ? "online" : "offline"}/>{apiOnline ? "API reachable" : apiOnline === false ? "API offline" : "Connecting"}</span>
-          <button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button>
+          <button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button>{authenticated && <button className="icon-button" aria-label="Log out" title="Log out" onClick={() => void logoutWorkspace()}><LogOut size={17}/></button>}
           <div className="avatar">C</div>
         </div>
       </header>
