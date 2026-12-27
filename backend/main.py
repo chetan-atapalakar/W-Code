@@ -39,6 +39,10 @@ INDEXABLE_NAMES = {
     "pyproject.toml", "cargo.toml", "go.mod", "gemfile", "package.json",
     "tsconfig.json", "vite.config.ts", "next.config.js", "next.config.ts",
 }
+IGNORED_INDEX_NAMES = {
+    "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock",
+    "bun.lockb", "poetry.lock", "composer.lock", "cargo.lock",
+}
 ENTRY_POINT_NAMES = {
     "readme.md", "package.json", "pyproject.toml", "requirements.txt",
     "main.py", "app.py", "server.py", "main.ts", "main.tsx", "index.ts",
@@ -96,9 +100,13 @@ app.add_middleware(
 
 BLOCKED_PARTS = {
     ".git", "node_modules", ".venv", "__pycache__", "dist",
-    ".next", ".cache", ".pytest_cache", ".mypy_cache",
+    ".next", ".cache", ".pytest_cache", ".mypy_cache", ".ssh", ".aws",
 }
-BLOCKED_NAMES = {"credentials.json", "secrets.json"}
+BLOCKED_NAMES = {
+    "credentials.json", "secrets.json", ".npmrc", ".pypirc", ".netrc",
+    "id_rsa", "id_ed25519", "service-account.json", "firebase-adminsdk.json",
+}
+BLOCKED_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".der"}
 
 
 class ChatHistoryMessage(BaseModel):
@@ -133,6 +141,8 @@ def is_blocked(relative: Path) -> bool:
     for part in relative.parts:
         lowered = part.lower()
         if lowered in BLOCKED_PARTS or lowered in BLOCKED_NAMES:
+            return True
+        if Path(part).suffix.lower() in BLOCKED_SUFFIXES:
             return True
         if lowered == ".env" or lowered.startswith(".env."):
             return True
@@ -274,6 +284,8 @@ def _collect_project_index(path: str = ".") -> dict:
             item = current_path / name
             relative = item.relative_to(WORKSPACE)
             if item.is_symlink() or not item.is_file() or is_blocked(relative) or name == ".gitkeep":
+                continue
+            if name.casefold() in IGNORED_INDEX_NAMES or name.casefold().endswith(".min.js"):
                 continue
             if item.suffix.lower() not in INDEXABLE_SUFFIXES and name.casefold() not in INDEXABLE_NAMES:
                 continue
@@ -417,8 +429,8 @@ def index_project_tool(path: str = ".") -> str:
     """Compact tool response so the model gets structure, not entire source files."""
     result = build_project_index(path)
     result["files"] = [
-        {**item, "symbols": item["symbols"][:8], "imports": item["imports"][:4]}
-        for item in result["files"][:80]
+        {"path": item["path"], "language": item["language"], "symbols": item["symbols"][:5]}
+        for item in result["files"][:50]
     ]
     result["returned_files"] = len(result["files"])
     result["more_files_available"] = result["file_count"] > result["returned_files"]
