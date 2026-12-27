@@ -78,3 +78,69 @@ def test_symlink_paths_are_rejected(api, tmp_path):
     response = api.get("/api/file", params={"path": "shortcut.txt"})
     assert response.status_code == 400
     assert "Symbolic links" in response.json()["detail"]
+
+
+def test_project_index_reports_languages_entry_points_and_symbols(api, tmp_path):
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    (source_dir / "profiles.py").write_text(
+        "from dataclasses import dataclass\n\n"
+        "class CustomerProfile:\n    pass\n\n"
+        "def build_customer_profile():\n    return CustomerProfile()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("# Demo project\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("SECRET=do-not-index\n", encoding="utf-8")
+
+    (tmp_path / ".npmrc").write_text("//registry.example/:_authToken=private\n", encoding="utf-8")
+    private_dir = tmp_path / ".ssh"
+    private_dir.mkdir()
+    (private_dir / "id_ed25519").write_text("private-key-material", encoding="utf-8")
+    (tmp_path / "service-account.json").write_text('{"private_key":"private"}', encoding="utf-8")
+
+    response = api.get("/api/index")
+    assert response.status_code == 200
+    payload = response.json()
+    paths = {item["path"] for item in payload["files"]}
+    assert "README.md" in paths
+    assert "src/profiles.py" in paths
+    assert ".env" not in paths
+    assert ".npmrc" not in paths
+    assert ".ssh/id_ed25519" not in paths
+    assert "service-account.json" not in paths
+    assert payload["languages"]["python"] == 1
+    profile = next(item for item in payload["files"] if item["path"] == "src/profiles.py")
+    assert "CustomerProfile" in profile["symbols"]
+    assert "build_customer_profile" in profile["symbols"]
+    assert profile["imports"] == ["from dataclasses import dataclass"]
+
+
+def test_project_search_ranks_relevant_files(api, tmp_path):
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    (source_dir / "profiles.py").write_text(
+        "class CustomerProfile:\n"
+        "    def build_customer_profile(self):\n"
+        "        return self\n",
+        encoding="utf-8",
+    )
+    (source_dir / "payments.py").write_text(
+        "def process_payment(amount):\n    return amount\n",
+        encoding="utf-8",
+    )
+
+    response = api.get("/api/search", params={"query": "customer profile"})
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert results
+    assert results[0]["path"] == "src/profiles.py"
+    assert "CustomerProfile" in results[0]["symbols"]
+
+
+def test_project_index_rejects_traversal_and_requires_workspace_token(api, monkeypatch):
+    assert api.get("/api/index", params={"path": ".."}).status_code == 400
+
+    monkeypatch.setattr(main, "ACCESS_TOKEN", "test-token")
+    assert api.get("/api/index").status_code == 401
+    authorized = api.get("/api/index", headers={"X-W-Code-Token": "test-token"})
+    assert authorized.status_code == 200
