@@ -13,9 +13,7 @@ const API_BASE_URL = RAW_API_BASE_URL.endsWith("/") ? RAW_API_BASE_URL.slice(0, 
 
 function apiFetch(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers || {});
-  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("w-code-access-token") : null;
-  if (token) headers.set("X-W-Code-Token", token);
-  return fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+  return fetch(`${API_BASE_URL}${path}`, { ...init, headers, credentials: "include" });
 }
 type FileItem = { name: string; path: string; language: string };
 
@@ -38,7 +36,6 @@ export default function App() {
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [accessRequired, setAccessRequired] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [accessToken, setAccessToken] = useState(() => typeof window !== "undefined" ? window.sessionStorage.getItem("w-code-access-token") || "" : "");
   const [loginInput, setLoginInput] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
@@ -105,20 +102,17 @@ export default function App() {
         if (cancelled) return;
         setApiOnline(true);
         if (health.status === "needs_api_key") setNotice("Backend is reachable. Add GEMINI_API_KEY to enable Gemini responses.");
-        setAccessRequired(Boolean(health.access_required));
-
-        if (health.access_required) {
-          if (!accessToken) {
-            setAuthenticated(false);
-            return;
-          }
-          const verification = await apiFetch("/api/files");
-          if (!verification.ok) {
-            window.sessionStorage.removeItem("w-code-access-token");
-            setAccessToken("");
-            setAuthenticated(false);
-            return;
-          }
+        setAccessRequired(true);
+        if (!health.access_configured) {
+          setAuthenticated(false);
+          setNotice("Private login is not configured on the server. The owner must add ACCESS_PASSWORD_HASH and SESSION_SECRET.");
+          return;
+        }
+        const authStatus = await apiFetch("/api/auth/status");
+        const authData = await authStatus.json();
+        if (!authStatus.ok || !authData.authenticated) {
+          setAuthenticated(false);
+          return;
         }
         setAuthenticated(true);
         const found = await loadFiles();
@@ -142,7 +136,7 @@ export default function App() {
     }
     void initializeWorkspace();
     return () => { cancelled = true; };
-  }, [loadFiles, accessToken]);
+  }, [loadFiles]);
 
   useEffect(() => {
     const handleSave = (event: KeyboardEvent) => {
@@ -198,20 +192,23 @@ export default function App() {
 
   async function unlockWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const token = loginInput.trim();
-    if (!token || loginBusy) return;
+    const password = loginInput;
+    if (!password || loginBusy) return;
     setLoginBusy(true);
     setLoginError("");
-    window.sessionStorage.setItem("w-code-access-token", token);
     try {
-      const response = await apiFetch("/api/files");
+      const response = await apiFetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password })
+      });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || "Access token was rejected.");
-      setAccessToken(token);
+      if (!response.ok) throw new Error(data.detail || "Password was rejected.");
       setAuthenticated(true);
       setLoginInput("");
+      const found = await loadFiles();
+      if (found.length) await openFile(found.find(file => file.path.endsWith(".py"))?.path || found[0].path);
     } catch (error) {
-      window.sessionStorage.removeItem("w-code-access-token");
       setLoginError(error instanceof Error ? error.message : "Could not unlock workspace.");
     } finally {
       setLoginBusy(false);
@@ -307,11 +304,11 @@ export default function App() {
         <form className="access-card" onSubmit={unlockWorkspace}>
           <div className="access-brand">W<span>&lt;/&gt;</span></div>
           <h2>Private workspace</h2>
-          <p>Enter the workspace access token configured by the W-Code owner.</p>
-          <input type="password" autoComplete="current-password" value={loginInput} onChange={event => setLoginInput(event.target.value)} placeholder="Workspace access token" />
+          <p>Enter your private Codebox owner password.</p>
+          <input type="password" autoComplete="current-password" value={loginInput} onChange={event => setLoginInput(event.target.value)} placeholder="Owner password" />
           {loginError && <div className="access-error">{loginError}</div>}
-          <button type="submit" disabled={!loginInput.trim() || loginBusy}>{loginBusy ? "Checking…" : "Unlock W-Code"}</button>
-          <small>Your token stays in this browser session and is not saved to the repository.</small>
+          <button type="submit" disabled={!loginInput.trim() || loginBusy}>{loginBusy ? "Signing in…" : "Sign in"}</button>
+          <small>Your password is checked on the server. The session is stored in a protected cookie.</small>
         </form>
       </div>}
       <nav className="mobile-nav"><button onClick={() => setMobilePanel("files")}><Folder size={17}/> Files</button><button onClick={() => setMobilePanel(null)}><Code2 size={17}/> Editor</button><button onClick={() => setMobilePanel("agent")}><Bot size={17}/> Agent</button></nav>
