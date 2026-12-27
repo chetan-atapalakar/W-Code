@@ -260,7 +260,7 @@ export default function App() {
             <div className="editor-breadcrumb"><span>workspace</span><ChevronRight size={12}/><strong>{activeFile || "Select a file"}</strong>{loadingFile && <span className="loading-label">Loading…</span>}</div>
             <Editor
               height="100%"
-              theme="vs"
+              theme="vs-dark"
               language={language}
               value={code}
               onChange={value => { setCode(value || ""); setDirty(true); }}
