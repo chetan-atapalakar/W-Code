@@ -142,3 +142,21 @@ button,textarea,input{color-scheme:dark}
   .editor-column{background:#080808}
   .mobile-nav{background:#0b0b0b}
 }
+
+
+/* Compiler controls and output */
+.language-select{max-width:112px;background:#111;border:1px solid #343434;border-radius:6px;color:#cfcfcf;padding:5px 7px;font:10px 'DM Mono',monospace;outline:none}
+.language-select:focus{border-color:#a3e635}
+.run-button{border:0;border-radius:6px;background:#a3e635;color:#101010;padding:6px 11px;font-size:10px;font-weight:700}
+.run-button:disabled{opacity:.45;cursor:not-allowed}
+.runner-panel{height:calc(100% - 34px);min-height:0;display:grid;grid-template-columns:minmax(140px,32%) minmax(0,1fr);background:#090909}
+.stdin-panel,.output-panel{min-width:0;padding:10px 13px;display:flex;flex-direction:column;gap:8px}
+.stdin-panel{border-right:1px solid #252525}
+.stdin-panel label,.output-heading{font:9px 'DM Mono',monospace;letter-spacing:1px;color:#a0a0a0}
+.stdin-panel textarea{width:100%;flex:1;min-height:48px;resize:vertical;background:#101010;border:1px solid #292929;border-radius:6px;color:#e5e5e5;padding:8px;font:11px 'DM Mono',monospace;outline:none}
+.stdin-panel textarea:focus{border-color:#657d3e}
+.output-heading{display:flex;justify-content:space-between}
+.output-heading span{color:#a3e635}
+.runner-output{margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#d4d4d4;font:11px/1.6 'DM Mono',monospace}
+.runner-empty{color:#666;font:11px 'DM Mono',monospace;padding:6px 0}
+@media(max-width:680px){.language-select{max-width:90px;padding:5px}.run-button{padding:6px 8px}.runner-panel{grid-template-columns:1fr;grid-template-rows:82px minmax(0,1fr);overflow:auto}.stdin-panel{border-right:0;border-bottom:1px solid #252525}.stdin-panel textarea{min-height:38px}.terminal-panel.expanded{height:210px}.output-panel{min-height:90px}}
