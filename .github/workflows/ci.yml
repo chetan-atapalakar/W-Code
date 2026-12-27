@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: w-code-ci-\${{ github.workflow }}-\${{ github.ref }}
+  group: w-code-ci
   cancel-in-progress: true
 
 jobs:
