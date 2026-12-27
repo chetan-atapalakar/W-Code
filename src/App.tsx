@@ -1,0 +1,240 @@
+import { useCallback, useEffect, useState } from "react";
+import Editor from "@monaco-editor/react";
+import {
+  Activity, ArrowUp, Bot, Braces, Check, ChevronDown, ChevronRight,
+  CircleDot, Code2, File, FileCode2, Folder, FolderOpen, GitBranch,
+  History, Menu, MoreHorizontal, Save, Search, Settings2, ShieldCheck,
+  Sparkles, Terminal, X
+} from "lucide-react";
+
+type ChatMessage = { role: "user" | "assistant"; content: string };
+type FileItem = { name: string; path: string; language: string };
+
+export default function App() {
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { role: "assistant", content: "I'm W-Code, your AI software engineer. I can inspect your project, create and edit files, and help you build. What are we making today?" }
+  ]);
+  const [files, setFiles] = useState<FileItem[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [activeFile, setActiveFile] = useState("");
+  const [code, setCode] = useState("");
+  const [language, setLanguage] = useState("python");
+  const [dirty, setDirty] = useState(false);
+  const [loadingFile, setLoadingFile] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<"files" | "agent" | null>(null);
+  const [terminalOpen, setTerminalOpen] = useState(true);
+  const [status, setStatus] = useState("Agent ready");
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [notice, setNotice] = useState("");
+
+  const loadFiles = useCallback(async () => {
+    const response = await fetch("/api/files");
+    if (!response.ok) throw new Error("Could not load project files.");
+    const data = await response.json();
+    const nextFiles: FileItem[] = data.files || [];
+    setFiles(nextFiles);
+    return nextFiles;
+  }, []);
+
+  const openFile = useCallback(async (path: string) => {
+    if (dirty && !window.confirm("You have unsaved changes. Discard them and open another file?")) return;
+    setLoadingFile(true);
+    try {
+      const response = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not open file.");
+      setActiveFile(path);
+      setCode(data.content);
+      setLanguage(data.language || "plaintext");
+      setDirty(false);
+      setNotice("");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not open file.");
+    } finally {
+      setLoadingFile(false);
+    }
+  }, [dirty]);
+
+  const saveFile = useCallback(async () => {
+    if (!activeFile || saving) return;
+    setSaving(true);
+    try {
+      const response = await fetch("/api/file", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: activeFile, content: code })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not save file.");
+      setDirty(false);
+      setStatus("All changes saved");
+      setNotice(data.message || "File saved.");
+      setFiles(data.files || []);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save file.");
+      setStatus("Save failed");
+    } finally {
+      setSaving(false);
+    }
+  }, [activeFile, code, saving]);
+
+  useEffect(() => {
+    fetch("/api/health")
+      .then(r => r.json())
+      .then(data => setApiOnline(data.status === "online"))
+      .catch(() => setApiOnline(false));
+    loadFiles().then(async found => {
+      if (found.length) {
+        const first = found.find(file => file.path.endsWith(".py")) || found[0];
+        const response = await fetch(`/api/file?path=${encodeURIComponent(first.path)}`);
+        const data = await response.json();
+        if (response.ok) {
+          setActiveFile(first.path);
+          setCode(data.content);
+          setLanguage(data.language || "plaintext");
+        }
+      }
+    }).catch(() => setNotice("Start the W-Code backend to load your workspace."));
+  }, [loadFiles]);
+
+  useEffect(() => {
+    const handleSave = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveFile();
+      }
+    };
+    window.addEventListener("keydown", handleSave);
+    return () => window.removeEventListener("keydown", handleSave);
+  }, [saveFile]);
+
+  async function sendPrompt(text = prompt) {
+    const value = text.trim();
+    if (!value || busy) return;
+    setMessages(prev => [...prev, { role: "user", content: value }]);
+    setPrompt("");
+    setBusy(true);
+    setStatus("Thinking");
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: value })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Agent request failed");
+      setMessages(prev => [...prev, { role: "assistant", content: data.reply }]);
+      const refreshed = await loadFiles();
+      if (activeFile && refreshed.some(file => file.path === activeFile)) {
+        const current = await fetch(`/api/file?path=${encodeURIComponent(activeFile)}`);
+        if (current.ok) {
+          const fileData = await current.json();
+          setCode(fileData.content);
+          setLanguage(fileData.language || "plaintext");
+          setDirty(false);
+        }
+      } else if (refreshed.length && !activeFile) {
+        await openFile(refreshed[0].path);
+      }
+      setStatus("Task completed");
+      setNotice("Workspace refreshed after agent task.");
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Unknown error";
+      setMessages(prev => [...prev, { role: "assistant", content: "I couldn't complete that request. Check the backend and GEMINI_API_KEY.\n\n" + reason }]);
+      setStatus("Connection issue");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="brand-lockup">
+          <button className="mobile-menu icon-button" onClick={() => setMobilePanel(mobilePanel ? null : "files")} aria-label="Toggle files"><Menu size={19}/></button>
+          <div className="brand-mark">W<span>&lt;/&gt;</span></div>
+          <div className="brand-copy"><strong>W-Code</strong><small>by CüS Studio®</small></div>
+          <span className="top-divider"/>
+          <span className="workspace-label">WORKSPACE <b> / </b> my-project</span>
+        </div>
+        <div className="top-actions">
+          <span className="branch-chip"><GitBranch size={13}/> workspace</span>
+          <span className="connection"><i className={apiOnline ? "online" : "offline"}/>{apiOnline ? "Agent connected" : apiOnline === false ? "API offline" : "Connecting"}</span>
+          <button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button>
+          <div className="avatar">C</div>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <aside className={`file-sidebar ${mobilePanel === "files" ? "mobile-visible" : ""}`}>
+          <div className="panel-heading"><span>EXPLORER</span><div><button className="tiny-icon" title="Refresh files" onClick={() => loadFiles()}><Search size={14}/></button><button className="tiny-icon" title="More"><MoreHorizontal size={15}/></button></div></div>
+          <div className="project-root"><ChevronDown size={14}/><FolderOpen size={15}/><strong>MY-PROJECT</strong></div>
+          <div className="file-tree">
+            {files.length === 0 && <div className="empty-files">No project files yet.</div>}
+            {files.map(file => <button key={file.path} className={`tree-row file-row ${activeFile === file.path ? "selected" : ""}`} onClick={() => { void openFile(file.path); setMobilePanel(null); }}>
+              {file.language === "python" || file.language === "typescript" || file.language === "javascript" ? <FileCode2 size={14}/> : file.language === "css" ? <Braces size={14}/> : <File size={14}/>}
+              <span title={file.path}>{file.path}</span>
+            </button>)}
+          </div>
+          <div className="sidebar-bottom"><div className="side-tool"><History size={15}/> Timeline <span className="coming-soon">SOON</span></div><div className="side-tool"><Activity size={15}/> Source Control <span className="coming-soon">SOON</span></div></div>
+          <button className="mobile-close" onClick={() => setMobilePanel(null)}><X size={17}/> Close panel</button>
+        </aside>
+
+        <main className="editor-column">
+          <div className="tabbar">
+            <div className="file-tab"><FileCode2 size={14}/>{activeFile ? activeFile.split("/").pop() : "No file open"}{dirty && <span className="dirty-dot"/>}</div>
+            <div className="tab-actions"><span className="language-tag">{language}</span><button className="save-button" onClick={() => void saveFile()} disabled={!dirty || saving}><Save size={13}/>{saving ? "Saving" : "Save"}</button></div>
+          </div>
+          <div className="editor-wrap">
+            <div className="editor-breadcrumb"><span>workspace</span><ChevronRight size={12}/><strong>{activeFile || "Select a file"}</strong>{loadingFile && <span className="loading-label">Loading…</span>}</div>
+            <Editor
+              height="100%"
+              theme="vs"
+              language={language}
+              value={code}
+              onChange={value => { setCode(value || ""); setDirty(true); }}
+              options={{
+                minimap: { enabled: false }, fontSize: 13,
+                fontFamily: "JetBrains Mono, monospace", lineNumbers: "on",
+                scrollBeyondLastLine: false, automaticLayout: true,
+                wordWrap: "on", padding: { top: 18 },
+                readOnly: !activeFile || loadingFile
+              }}
+            />
+          </div>
+          <div className={`terminal-panel ${terminalOpen ? "expanded" : "collapsed"}`}>
+            <div className="terminal-head">
+              <div><button onClick={() => setTerminalOpen(!terminalOpen)} className="terminal-tab"><Terminal size={14}/> TERMINAL <ChevronDown size={12}/></button><span className="terminal-tab muted">OUTPUT</span></div>
+              <button className="tiny-icon" onClick={() => setTerminalOpen(false)}><X size={14}/></button>
+            </div>
+            {terminalOpen && <div className="terminal-content"><span className="terminal-prompt">➜</span><span> W-Code workspace connected.</span><span className="terminal-muted"> Safe terminal execution is being developed.</span></div>}
+          </div>
+          <div className="statusbar"><span><GitBranch size={12}/> workspace</span><span><CircleDot size={12}/> {status}</span><span>UTF-8</span><span>{dirty ? "Unsaved changes" : "Saved"}</span></div>
+          {notice && <div className="editor-notice" onClick={() => setNotice("")}>{notice}<X size={12}/></div>}
+        </main>
+
+        <aside className={`agent-panel ${mobilePanel === "agent" ? "mobile-visible" : ""}`}>
+          <div className="agent-header"><div className="agent-title"><div className="agent-icon"><Sparkles size={16}/></div><div><strong>W-Code Agent</strong><small>SOFTWARE ENGINEER</small></div></div><button className="tiny-icon"><MoreHorizontal size={17}/></button></div>
+          <div className="agent-model"><span className="model-dot"/> Gemini <ChevronDown size={13}/><span className="model-divider"/> <ShieldCheck size={13}/> Workspace safe</div>
+          <div className="chat-scroll">
+            {messages.map((message, index) => <div className={`chat-message ${message.role}`} key={index}>
+              {message.role === "assistant" ? <div className="assistant-avatar"><Bot size={15}/></div> : null}
+              <div className="message-body"><div className="message-meta">{message.role === "assistant" ? "W-CODE" : "YOU"}</div><p>{message.content}</p></div>
+            </div>)}
+            {busy && <div className="thinking"><span/><span/><span/> W-Code is thinking</div>}
+          </div>
+          <div className="quick-prompts"><button onClick={() => sendPrompt("Inspect the project structure and explain the main files.")}><Search size={12}/> Understand codebase</button><button onClick={() => sendPrompt("Review the currently open file and suggest improvements.")}><Sparkles size={12}/> Review code</button></div>
+          <div className="prompt-box">
+            <textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void sendPrompt(); } }} placeholder="Ask W-Code to build, fix or explain..." rows={3}/>
+            <div className="prompt-footer"><div><span>AI can edit workspace files</span></div><button className="send-button" disabled={busy || !prompt.trim()} onClick={() => void sendPrompt()}>{busy ? <span className="spinner"/> : <ArrowUp size={17}/>}</button></div>
+          </div>
+          <div className="agent-disclaimer">W-Code can make mistakes. Review changes before shipping.</div>
+          <button className="mobile-close" onClick={() => setMobilePanel(null)}><X size={17}/> Close agent</button>
+        </aside>
+      </div>
+      <nav className="mobile-nav"><button onClick={() => setMobilePanel("files")}><Folder size={17}/> Files</button><button onClick={() => setMobilePanel(null)}><Code2 size={17}/> Editor</button><button onClick={() => setMobilePanel("agent")}><Bot size={17}/> Agent</button></nav>
+    </div>
+  );
+}
