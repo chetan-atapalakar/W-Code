@@ -90,7 +90,9 @@ The included Render Blueprint uses the free service plan. Its local filesystem i
 
 ## Agent safety and scope
 
-The project index reads only supported UTF-8 text files, skips protected paths and symlinks, and is capped at 250 files, 2 MB total, and 100 KB per file. Relevance search is lightweight lexical ranking, not embeddings.\n\nW-Code currently edits text files within its assigned workspace. It does **not** execute shell commands, run tests itself, perform Git commits, or deploy user projects. The agent must not claim those operations were completed.
+The project index reads only supported UTF-8 text files, skips protected paths and symlinks, and is capped at 250 files, 2 MB total, and 100 KB per file. Relevance search is lightweight lexical ranking, not embeddings.
+
+W-Code currently edits text files within its assigned workspace. It does **not** execute shell commands, run tests itself, perform Git commits, or deploy user projects. The agent must not claim those operations were completed.
 
 Read docs/OPEN_SOURCE_AGENT_FOUNDATION.md for the projects reviewed, license notes, and the next safe execution layer.
 
