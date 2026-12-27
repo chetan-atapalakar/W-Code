@@ -1,90 +1,113 @@
 # W-Code
 
-**An AI-native software engineering agent by CüS Studio.**
+**An AI-native software engineering workspace by CüS Studio.**
 
-W-Code is a coding-focused agent workspace designed to help developers understand a codebase, plan changes, edit files and iterate on implementation with an AI assistant.
+W-Code is a coding-focused agent workspace that helps you inspect a project, search source files, make code edits, and continue a multi-turn development task with Gemini.
 
-## Current release: 0.2 workspace foundation
+## Current release: 0.3 agent foundation
 
-- React + TypeScript coding workspace
-- Monaco code editor
-- Gemini-powered FastAPI backend
-- Live workspace file explorer with file open, edit and save
-- Workspace-scoped agent tools: list, read and write
-- API endpoints connecting Monaco to real workspace files
-- Responsive layout for desktop and mobile
-- Initial CüS Studio visual system: warm off-white, ink black and lime green
+- React + TypeScript coding workspace with Monaco Editor
+- FastAPI backend with Gemini tool-calling
+- Multi-turn chat context sent to the model
+- Bounded multi-step agent loop
+- Workspace tools: list, read, write, and search files
+- Path traversal and sensitive-file protections
+- Optional server-side access token, required automatically on Render
+- Configurable backend URL for Vercel or another static host
+- Responsive desktop and mobile interface
+- GitHub Actions build and backend test workflow
 
-> This is an early developer release. Terminal execution, Git operations, test orchestration, autonomous debugging and deployment workflows are planned, not yet implemented. The editor currently edits files in the backend workspace, not directly in the GitHub repository.
+## Local development
 
-## Requirements
+Requirements: Node.js 22+, Python 3.12+, and a Gemini API key.
 
-- Node.js 20+
-- Python 3.10+
-- Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
+### 1. Backend
 
-## Setup
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env
+```
 
-### 1. Frontend
+Set your key in backend/.env:
+
+```env
+GEMINI_API_KEY=your_key_here
+GEMINI_MODEL=gemini-3.5-flash
+W_CODE_ACCESS_TOKEN=
+ALLOWED_ORIGINS=http://localhost:5173
+```
+
+Start the backend:
+
+```bash
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### 2. Frontend
+
+In a second terminal, from the repository root:
 
 ```bash
 npm install
 npm run dev
 ```
 
-### 2. Backend
+Vite proxies /api requests to http://127.0.0.1:8000 during local development.
 
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-```
+## Deployment configuration
 
-Add your Gemini key to `backend/.env`:
+### Backend — Render
+
+A starting Blueprint is included in render.yaml. Connect the GitHub repository to Render and create the service from the Blueprint. Configure these values in the Render service environment:
+
+- GEMINI_API_KEY: paste the Gemini API key here. A GitHub repository secret is **not** automatically copied to Render.
+- W_CODE_ACCESS_TOKEN: create a separate long random token. The API requires it on Render; enter the same token in the W-Code unlock screen.
+- ALLOWED_ORIGINS: the exact deployed frontend origin, such as https://your-project.vercel.app (no trailing slash).
+
+GEMINI_MODEL defaults to gemini-3.5-flash. You can override it if your Google AI Studio project has access to a different model.
+
+### Frontend — Vercel
+
+Import this repository into Vercel with the Vite framework preset. Set the build command to npm run build and output directory to dist.
+
+Add this environment variable before building:
 
 ```env
-GEMINI_API_KEY=your_key_here
-GEMINI_MODEL=gemini-2.5-flash
+VITE_API_BASE_URL=https://your-w-code-api.onrender.com
 ```
 
-Start the API from the `backend` directory:
+Replace the example value with the actual Render backend URL. Redeploy after changing Vercel environment variables.
+
+## Important storage note
+
+The included Render Blueprint uses the free service plan. Its local filesystem is temporary, so files in workspace/ can be lost when the service is replaced or restarted. Do not use this free configuration for important source code. Durable workspace storage (for example, a persistent disk or external database/object storage) must be configured before treating W-Code as a production coding environment.
+
+## Agent safety and scope
+
+W-Code currently edits text files within its assigned workspace. It does **not** execute shell commands, run tests itself, perform Git commits, or deploy user projects. The agent must not claim those operations were completed.
+
+Read docs/OPEN_SOURCE_AGENT_FOUNDATION.md for the projects reviewed, license notes, and the next safe execution layer.
+
+## API
+
+- GET /api/health — service and model configuration status
+- GET /api/files — list workspace files
+- GET /api/file?path=src/main.py — read a workspace file
+- PUT /api/file — save a JSON body with path and content
+- POST /api/chat — run the Gemini tool-calling agent
+
+## Run tests
 
 ```bash
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+pip install -r backend/requirements-dev.txt
+pytest -q backend/tests
+npm install
+npm run build
 ```
-
-Run the frontend in a second terminal from the repository root:
-
-```bash
-npm run dev
-```
-
-In GitHub Codespaces, open port 5173 for the app. Keep port 8000 private.
-
-## Workspace file API
-
-- `GET /api/files` — list editable workspace files
-- `GET /api/file?path=src/main.py` — read one file
-- `PUT /api/file` — save a JSON object containing `path` and `content`
-- The editor refreshes the active file and explorer after agent tasks.
-
-## Workspace safety
-
-The agent's file tools are restricted to the `workspace/` directory and enforce path traversal checks. The initial release does not execute shell commands. Do not expose the development server publicly with permissive CORS; configure allowed origins and authentication before deployment.
-
-## Roadmap
-
-1. Repository indexing and codebase map
-2. Approval-based file diffs and patch review
-3. Isolated terminal execution
-4. Test runner and iterative debugging
-5. Git status, diff, branch and commit tools
-6. Project memory and task planning
-7. CI/CD and deployment integrations
-
-## Brand
 
 **W-Code — Engineering with intelligence.**  
 By CüS Studio®.
