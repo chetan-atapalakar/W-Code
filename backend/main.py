@@ -291,7 +291,7 @@ def _collect_project_index(path: str = ".") -> dict:
             symbols = list(dict.fromkeys(match.group(1) for match in SYMBOL_PATTERN.finditer(text_content)))[:12]
             imports = []
             for line in text_content.splitlines():
-                if re.match(r"^\\s*(?:from\\s+\\S+\\s+import\\b|import\\s+|#include\\s+|use\\s+)", line):
+                if re.match(r"^\s*(?:from\s+\S+\s+import\b|import\s+|#include\s+|use\s+)", line):
                     imports.append(line.strip()[:160])
                     if len(imports) >= 8:
                         break
