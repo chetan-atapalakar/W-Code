@@ -8,6 +8,14 @@ import {
 } from "lucide-react";
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
+const API_BASE_URL = (((import.meta as any).env?.VITE_API_BASE_URL as string | undefined) || "").replace(/\\/+$/, "");
+
+function apiFetch(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers || {});
+  const token = typeof window !== "undefined" ? window.sessionStorage.getItem("w-code-access-token") : null;
+  if (token) headers.set("X-W-Code-Token", token);
+  return fetch(`${API_BASE_URL}${path}`, { ...init, headers });
+}
 type FileItem = { name: string; path: string; language: string };
 
 export default function App() {
@@ -27,10 +35,16 @@ export default function App() {
   const [terminalOpen, setTerminalOpen] = useState(true);
   const [status, setStatus] = useState("Agent ready");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+  const [accessRequired, setAccessRequired] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [accessToken, setAccessToken] = useState(() => typeof window !== "undefined" ? window.sessionStorage.getItem("w-code-access-token") || "" : "");
+  const [loginInput, setLoginInput] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
   const loadFiles = useCallback(async () => {
-    const response = await fetch("/api/files");
+    const response = await apiFetch("/api/files");
     if (!response.ok) throw new Error("Could not load project files.");
     const data = await response.json();
     const nextFiles: FileItem[] = data.files || [];
@@ -42,7 +56,7 @@ export default function App() {
     if (dirty && !window.confirm("You have unsaved changes. Discard them and open another file?")) return;
     setLoadingFile(true);
     try {
-      const response = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
+      const response = await apiFetch(`/api/file?path=${encodeURIComponent(path)}`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not open file.");
       setActiveFile(path);
@@ -61,7 +75,7 @@ export default function App() {
     if (!activeFile || saving) return;
     setSaving(true);
     try {
-      const response = await fetch("/api/file", {
+      const response = await apiFetch("/api/file", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: activeFile, content: code })
@@ -81,23 +95,52 @@ export default function App() {
   }, [activeFile, code, saving]);
 
   useEffect(() => {
-    fetch("/api/health")
-      .then(r => r.json())
-      .then(data => setApiOnline(data.status === "online"))
-      .catch(() => setApiOnline(false));
-    loadFiles().then(async found => {
-      if (found.length) {
-        const first = found.find(file => file.path.endsWith(".py")) || found[0];
-        const response = await fetch(`/api/file?path=${encodeURIComponent(first.path)}`);
-        const data = await response.json();
-        if (response.ok) {
-          setActiveFile(first.path);
-          setCode(data.content);
-          setLanguage(data.language || "plaintext");
+    let cancelled = false;
+    async function initializeWorkspace() {
+      try {
+        const healthResponse = await apiFetch("/api/health");
+        if (!healthResponse.ok) throw new Error("The W-Code API is not responding.");
+        const health = await healthResponse.json();
+        if (cancelled) return;
+        setApiOnline(health.status === "online");
+        setAccessRequired(Boolean(health.access_required));
+
+        if (health.access_required) {
+          if (!accessToken) {
+            setAuthenticated(false);
+            return;
+          }
+          const verification = await apiFetch("/api/files");
+          if (!verification.ok) {
+            window.sessionStorage.removeItem("w-code-access-token");
+            setAccessToken("");
+            setAuthenticated(false);
+            return;
+          }
+        }
+        setAuthenticated(true);
+        const found = await loadFiles();
+        if (cancelled) return;
+        if (found.length) {
+          const first = found.find(file => file.path.endsWith(".py")) || found[0];
+          const response = await apiFetch(`/api/file?path=${encodeURIComponent(first.path)}`);
+          const data = await response.json();
+          if (!cancelled && response.ok) {
+            setActiveFile(first.path);
+            setCode(data.content);
+            setLanguage(data.language || "plaintext");
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setApiOnline(false);
+          setNotice("Connect the W-Code backend and check its environment variables.");
         }
       }
-    }).catch(() => setNotice("Start the W-Code backend to load your workspace."));
-  }, [loadFiles]);
+    }
+    void initializeWorkspace();
+    return () => { cancelled = true; };
+  }, [loadFiles, accessToken]);
 
   useEffect(() => {
     const handleSave = (event: KeyboardEvent) => {
@@ -118,17 +161,17 @@ export default function App() {
     setBusy(true);
     setStatus("Thinking");
     try {
-      const response = await fetch("/api/chat", {
+      const response = await apiFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: value })
+        body: JSON.stringify({ message: value, history: messages.slice(1).slice(-16) })
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Agent request failed");
       setMessages(prev => [...prev, { role: "assistant", content: data.reply }]);
       const refreshed = await loadFiles();
-      if (activeFile && refreshed.some(file => file.path === activeFile)) {
-        const current = await fetch(`/api/file?path=${encodeURIComponent(activeFile)}`);
+      if (activeFile && !dirty && refreshed.some(file => file.path === activeFile)) {
+        const current = await apiFetch(`/api/file?path=${encodeURIComponent(activeFile)}`);
         if (current.ok) {
           const fileData = await current.json();
           setCode(fileData.content);
@@ -137,6 +180,8 @@ export default function App() {
         }
       } else if (refreshed.length && !activeFile) {
         await openFile(refreshed[0].path);
+      } else if (dirty) {
+        setNotice("Agent updated the workspace. Your unsaved editor changes were kept; save or reopen the file to reconcile them.");
       }
       setStatus("Task completed");
       setNotice("Workspace refreshed after agent task.");
@@ -234,6 +279,17 @@ export default function App() {
           <button className="mobile-close" onClick={() => setMobilePanel(null)}><X size={17}/> Close agent</button>
         </aside>
       </div>
+      {accessRequired && !authenticated && <div className="access-overlay">
+        <form className="access-card" onSubmit={unlockWorkspace}>
+          <div className="access-brand">W<span>&lt;/&gt;</span></div>
+          <h2>Private workspace</h2>
+          <p>Enter the workspace access token configured by the W-Code owner.</p>
+          <input type="password" autoComplete="current-password" value={loginInput} onChange={event => setLoginInput(event.target.value)} placeholder="Workspace access token" />
+          {loginError && <div className="access-error">{loginError}</div>}
+          <button type="submit" disabled={!loginInput.trim() || loginBusy}>{loginBusy ? "Checking…" : "Unlock W-Code"}</button>
+          <small>Your token stays in this browser session and is not saved to the repository.</small>
+        </form>
+      </div>}
       <nav className="mobile-nav"><button onClick={() => setMobilePanel("files")}><Folder size={17}/> Files</button><button onClick={() => setMobilePanel(null)}><Code2 size={17}/> Editor</button><button onClick={() => setMobilePanel("agent")}><Bot size={17}/> Agent</button></nav>
     </div>
   );
