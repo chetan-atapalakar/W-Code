@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import Editor from "@monaco-editor/react";
 import {
   Activity, ArrowUp, Bot, Braces, Check, ChevronDown, ChevronRight,
