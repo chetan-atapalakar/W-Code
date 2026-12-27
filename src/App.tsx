@@ -103,7 +103,8 @@ export default function App() {
         if (!healthResponse.ok) throw new Error("The W-Code API is not responding.");
         const health = await healthResponse.json();
         if (cancelled) return;
-        setApiOnline(health.status === "online");
+        setApiOnline(true);
+        if (health.status === "needs_api_key") setNotice("Backend is reachable. Add GEMINI_API_KEY to enable Gemini responses.");
         setAccessRequired(Boolean(health.access_required));
 
         if (health.access_required) {
@@ -185,13 +186,35 @@ export default function App() {
         setNotice("Agent updated the workspace. Your unsaved editor changes were kept; save or reopen the file to reconcile them.");
       }
       setStatus("Task completed");
-      setNotice("Workspace refreshed after agent task.");
+      if (!dirty) setNotice("Workspace refreshed after agent task.");
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Unknown error";
       setMessages(prev => [...prev, { role: "assistant", content: "I couldn't complete that request. Check the backend and GEMINI_API_KEY.\n\n" + reason }]);
       setStatus("Connection issue");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function unlockWorkspace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token = loginInput.trim();
+    if (!token || loginBusy) return;
+    setLoginBusy(true);
+    setLoginError("");
+    window.sessionStorage.setItem("w-code-access-token", token);
+    try {
+      const response = await apiFetch("/api/files");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Access token was rejected.");
+      setAccessToken(token);
+      setAuthenticated(true);
+      setLoginInput("");
+    } catch (error) {
+      window.sessionStorage.removeItem("w-code-access-token");
+      setLoginError(error instanceof Error ? error.message : "Could not unlock workspace.");
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -207,7 +230,7 @@ export default function App() {
         </div>
         <div className="top-actions">
           <span className="branch-chip"><GitBranch size={13}/> workspace</span>
-          <span className="connection"><i className={apiOnline ? "online" : "offline"}/>{apiOnline ? "Agent connected" : apiOnline === false ? "API offline" : "Connecting"}</span>
+          <span className="connection"><i className={apiOnline ? "online" : "offline"}/>{apiOnline ? "API reachable" : apiOnline === false ? "API offline" : "Connecting"}</span>
           <button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button>
           <div className="avatar">C</div>
         </div>
