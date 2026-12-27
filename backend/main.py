@@ -403,6 +403,7 @@ def chat(request: ChatRequest):
                     types.Part.from_function_response(
                         name=call.name,
                         response={"result": str(result)[:12_000]},
+                        id=getattr(call, "id", None),
                     )
                 )
             contents.append(types.Content(role="user", parts=function_responses))
