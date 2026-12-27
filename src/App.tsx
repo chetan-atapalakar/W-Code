@@ -294,7 +294,7 @@ export default function App() {
             </div>)}
             {busy && <div className="thinking"><span/><span/><span/> W-Code is thinking</div>}
           </div>
-          <div className="quick-prompts"><button onClick={() => sendPrompt("Inspect the project structure and explain the main files.")}><Search size={12}/> Understand codebase</button><button onClick={() => sendPrompt("Review the currently open file and suggest improvements.")}><Sparkles size={12}/> Review code</button></div>
+          <div className="quick-prompts"><button onClick={() => sendPrompt("Use the project index to map the codebase, identify its stack, entry points, and important symbols, then explain the architecture.")}><Search size={12}/> Map project</button><button onClick={() => sendPrompt("Review the currently open file and suggest improvements.")}><Sparkles size={12}/> Review code</button></div>
           <div className="prompt-box">
             <textarea value={prompt} onChange={e => setPrompt(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void sendPrompt(); } }} placeholder="Ask W-Code to build, fix or explain..." rows={3}/>
             <div className="prompt-footer"><div><span>AI can edit workspace files</span></div><button className="send-button" disabled={busy || !prompt.trim()} onClick={() => void sendPrompt()}>{busy ? <span className="spinner"/> : <ArrowUp size={17}/>}</button></div>
