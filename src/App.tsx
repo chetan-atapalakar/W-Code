@@ -85,13 +85,19 @@ export default function App() {
       .then(r => r.json())
       .then(data => setApiOnline(data.status === "online"))
       .catch(() => setApiOnline(false));
-    loadFiles().then(found => {
+    loadFiles().then(async found => {
       if (found.length) {
         const first = found.find(file => file.path.endsWith(".py")) || found[0];
-        openFile(first.path);
+        const response = await fetch(`/api/file?path=${encodeURIComponent(first.path)}`);
+        const data = await response.json();
+        if (response.ok) {
+          setActiveFile(first.path);
+          setCode(data.content);
+          setLanguage(data.language || "plaintext");
+        }
       }
     }).catch(() => setNotice("Start the W-Code backend to load your workspace."));
-  }, [loadFiles, openFile]);
+  }, [loadFiles]);
 
   useEffect(() => {
     const handleSave = (event: KeyboardEvent) => {
