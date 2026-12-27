@@ -7,20 +7,23 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
+
+from security import COOKIE_NAME, SESSION_TTL_SECONDS, auth_manager
+from runner import RunnerBusy, RunnerUnavailable, list_languages, run_code
 
 load_dotenv()
 logger = logging.getLogger("w_code")
 
 API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
-ACCESS_TOKEN = os.getenv("W_CODE_ACCESS_TOKEN")
-IS_RENDER = os.getenv("RENDER", "").lower() == "true"
-REQUIRE_ACCESS_TOKEN = IS_RENDER or os.getenv("W_CODE_REQUIRE_ACCESS_TOKEN", "").lower() == "true"
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true").lower() == "true"
+COOKIE_SAMESITE = os.getenv("COOKIE_SAMESITE", "strict").lower()
+APP_ORIGIN = os.getenv("APP_ORIGIN", "").rstrip("/")
 MAX_AGENT_STEPS = min(max(int(os.getenv("W_CODE_MAX_AGENT_STEPS", "8")), 1), 12)
 MAX_FILE_BYTES = 100_000
 MAX_CHAT_HISTORY = 20
@@ -95,7 +98,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_methods=["GET", "POST", "PUT", "OPTIONS"],
-    allow_headers=["Content-Type", "X-W-Code-Token"],
+    allow_headers=["Content-Type"],
+    allow_credentials=True,
 )
 
 BLOCKED_PARTS = {
@@ -124,17 +128,42 @@ class FileWriteRequest(BaseModel):
     content: str = Field(max_length=MAX_FILE_BYTES)
 
 
-def require_access_token(x_w_code_token: str | None = Header(default=None)) -> None:
-    """Protect workspace and agent routes when a deployment token is configured."""
-    if not ACCESS_TOKEN:
-        if REQUIRE_ACCESS_TOKEN:
-            raise HTTPException(
-                status_code=503,
-                detail="Workspace protection is not configured. Add W_CODE_ACCESS_TOKEN to the backend environment.",
-            )
-        return
-    if not x_w_code_token or not secrets.compare_digest(x_w_code_token, ACCESS_TOKEN):
-        raise HTTPException(status_code=401, detail="Enter your W-Code workspace access token.")
+def require_session(request: Request) -> None:
+    """Require a valid owner session for every private workspace endpoint."""
+    if not auth_manager.configured:
+        raise HTTPException(status_code=503, detail="Private login is not configured. Set ACCESS_PASSWORD_HASH and SESSION_SECRET.")
+    if not auth_manager.validate(request.cookies.get(COOKIE_NAME)):
+        raise HTTPException(status_code=401, detail="Your session has expired. Please log in again.")
+
+
+def check_request_origin(request: Request) -> None:
+    """Reject cross-site state-changing requests, including login attempts."""
+    origin = request.headers.get("origin")
+    allowed = {item.strip().rstrip("/") for item in os.getenv("ALLOWED_ORIGINS", "").split(",") if item.strip()}
+    if APP_ORIGIN:
+        allowed.add(APP_ORIGIN)
+    if origin and origin.rstrip("/") not in allowed:
+        raise HTTPException(status_code=403, detail="Request origin is not allowed.")
+    if not origin and os.getenv("REQUIRE_ORIGIN_HEADER", "true").lower() == "true":
+        raise HTTPException(status_code=403, detail="A valid request origin is required.")
+
+
+class LoginRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+
+
+class RunRequest(BaseModel):
+    language: str = Field(min_length=1, max_length=24)
+    code: str = Field(min_length=1, max_length=50_000)
+    stdin: str = Field(default="", max_length=20_000)
+
+
+def _set_session_cookie(response: Response, value: str) -> None:
+    response.set_cookie(
+        key=COOKIE_NAME, value=value, max_age=SESSION_TTL_SECONDS,
+        httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE,
+        path="/",
+    )
 
 
 def is_blocked(relative: Path) -> bool:
@@ -545,13 +574,57 @@ def health():
         "status": "online" if client else "needs_api_key",
         "agent": "W-Code",
         "model": MODEL,
-        "access_required": bool(ACCESS_TOKEN) or REQUIRE_ACCESS_TOKEN,
-        "access_configured": bool(ACCESS_TOKEN) or not REQUIRE_ACCESS_TOKEN,
+        "access_required": True,
+        "access_configured": auth_manager.configured,
         "workspace_files": len(list_workspace_files()),
     }
 
 
-@app.get("/api/files", dependencies=[Depends(require_access_token)])
+@app.post("/api/auth/login")
+def login(request: Request, response: Response, payload: LoginRequest):
+    check_request_origin(request)
+    if not auth_manager.configured:
+        raise HTTPException(status_code=503, detail="Private login is not configured.")
+    client_ip = request.client.host if request.client else "unknown"
+    cookie_value = auth_manager.login(payload.password, client_ip)
+    if not cookie_value:
+        raise HTTPException(status_code=401, detail="Password was incorrect or the login limit was reached.")
+    _set_session_cookie(response, cookie_value)
+    return {"authenticated": True, "expiresIn": SESSION_TTL_SECONDS}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response):
+    check_request_origin(request)
+    auth_manager.logout(request.cookies.get(COOKIE_NAME))
+    response.delete_cookie(key=COOKIE_NAME, path="/", httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE)
+    return {"authenticated": False}
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    return {"authenticated": auth_manager.validate(request.cookies.get(COOKIE_NAME)), "configured": auth_manager.configured}
+
+
+@app.get("/api/languages", dependencies=[Depends(require_session)])
+def get_languages():
+    return {"languages": list_languages()}
+
+
+@app.post("/api/run", dependencies=[Depends(require_session)])
+def run_program(request: Request, payload: RunRequest):
+    check_request_origin(request)
+    try:
+        return run_code(payload.language, payload.code, payload.stdin)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RunnerBusy as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except RunnerUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@app.get("/api/files", dependencies=[Depends(require_session)])
 def get_files():
     return {"files": list_workspace_files()}
 
