@@ -37,6 +37,11 @@ export default function App() {
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [stdin, setStdin] = useState("");
+  const [runOutput, setRunOutput] = useState("");
+  const [runError, setRunError] = useState("");
+  const [running, setRunning] = useState(false);
+  const [executionMs, setExecutionMs] = useState<number | null>(null);
 
   const loadFiles = useCallback(async () => {
     const response = await apiFetch("/api/files");
@@ -145,6 +150,35 @@ export default function App() {
     window.addEventListener("keydown", handleSave);
     return () => window.removeEventListener("keydown", handleSave);
   }, [saveFile]);
+
+
+  async function runCode() {
+    if (!code.trim() || running) return;
+    setRunning(true);
+    setRunOutput("");
+    setRunError("");
+    setExecutionMs(null);
+    setStatus("Running code");
+    setTerminalOpen(true);
+    try {
+      const response = await apiFetch("/api/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language, code, stdin })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Execution failed.");
+      setRunOutput(data.output || "");
+      setRunError([data.compile_output, data.stderr].filter(Boolean).join("\n"));
+      setExecutionMs(typeof data.execution_ms === "number" ? data.execution_ms : null);
+      setStatus(data.status === "success" ? "Execution completed" : "Execution error");
+    } catch (error) {
+      setRunError(error instanceof Error ? error.message : "Runner unavailable.");
+      setStatus("Execution failed");
+    } finally {
+      setRunning(false);
+    }
+  }
 
   async function sendPrompt(text = prompt) {
     const value = text.trim();
@@ -261,13 +295,13 @@ export default function App() {
         <main className="editor-column">
           <div className="tabbar">
             <div className="file-tab"><FileCode2 size={14}/>{activeFile ? activeFile.split("/").pop() : "No file open"}{dirty && <span className="dirty-dot"/>}</div>
-            <div className="tab-actions"><span className="language-tag">{language}</span><button className="save-button" onClick={() => void saveFile()} disabled={!dirty || saving}><Save size={13}/>{saving ? "Saving" : "Save"}</button></div>
+            <div className="tab-actions"><select className="language-select" aria-label="Programming language" value={language} onChange={event => setLanguage(event.target.value)}><option value="python">Python</option><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option><option value="java">Java</option><option value="c">C</option><option value="cpp">C++</option><option value="go">Go</option><option value="rust">Rust</option><option value="ruby">Ruby</option><option value="php">PHP</option><option value="bash">Bash</option><option value="csharp">C#</option><option value="kotlin">Kotlin</option></select><button className="run-button" onClick={() => void runCode()} disabled={running || !code.trim()}>{running ? "Running…" : "▶ Run"}</button><button className="save-button" onClick={() => void saveFile()} disabled={!dirty || saving}><Save size={13}/>{saving ? "Saving" : "Save"}</button></div>
           </div>
           <div className="editor-wrap">
             <div className="editor-breadcrumb"><span>workspace</span><ChevronRight size={12}/><strong>{activeFile || "Select a file"}</strong>{loadingFile && <span className="loading-label">Loading…</span>}</div>
             <Editor
               height="100%"
-              theme="vs"
+              theme="vs-dark"
               language={language}
               value={code}
               onChange={value => { setCode(value || ""); setDirty(true); }}
@@ -285,7 +319,12 @@ export default function App() {
               <div><button onClick={() => setTerminalOpen(!terminalOpen)} className="terminal-tab"><Terminal size={14}/> TERMINAL <ChevronDown size={12}/></button><span className="terminal-tab muted">OUTPUT</span></div>
               <button className="tiny-icon" onClick={() => setTerminalOpen(false)}><X size={14}/></button>
             </div>
-            {terminalOpen && <div className="terminal-content"><span className="terminal-prompt">➜</span><span> W-Code workspace connected.</span><span className="terminal-muted"> Safe terminal execution is being developed.</span></div>}
+            {terminalOpen && <div className="runner-panel">
+              <div className="stdin-panel"><label>STANDARD INPUT</label><textarea value={stdin} onChange={event => setStdin(event.target.value)} placeholder="Enter input for your program..." rows={2}/></div>
+              <div className="output-panel"><div className="output-heading">OUTPUT {executionMs !== null && <span>{executionMs} ms</span>}</div>
+                {running ? <div className="runner-empty">Executing in isolated runner…</div> : runOutput || runError ? <pre className="runner-output">{[runOutput, runError].filter(Boolean).join("\n")}</pre> : <div className="runner-empty">Run your program to see output here.</div>}
+              </div>
+            </div>}
           </div>
           <div className="statusbar"><span><GitBranch size={12}/> workspace</span><span><CircleDot size={12}/> {status}</span><span>UTF-8</span><span>{dirty ? "Unsaved changes" : "Saved"}</span></div>
           {notice && <div className="editor-notice" onClick={() => setNotice("")}>{notice}<X size={12}/></div>}

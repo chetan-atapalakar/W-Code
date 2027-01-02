@@ -568,6 +568,85 @@ RULES
 - Be clear, practical, and developer-friendly."""
 
 
+
+# Sandboxed multi-language execution via Piston. Never execute submitted code in this API process.
+import urllib.request
+import urllib.error
+
+PISTON_API = os.getenv("PISTON_API_URL", "https://emkc.org/api/v2/piston/execute")
+RUN_LANGUAGES = {
+    "python": ("python", "3.10.0"),
+    "javascript": ("javascript", "18.15.0"),
+    "typescript": ("typescript", "5.0.3"),
+    "java": ("java", "15.0.2"),
+    "c": ("c", "10.2.0"),
+    "cpp": ("c++", "10.2.0"),
+    "go": ("go", "1.16.2"),
+    "rust": ("rust", "1.68.0"),
+    "ruby": ("ruby", "3.0.1"),
+    "php": ("php", "8.2.3"),
+    "bash": ("bash", "5.2.0"),
+    "csharp": ("csharp", "6.12.0"),
+    "kotlin": ("kotlin", "1.8.20"),
+}
+
+class RunRequest(BaseModel):
+    language: str = Field(min_length=1, max_length=24)
+    code: str = Field(min_length=1, max_length=50_000)
+    stdin: str = Field(default="", max_length=20_000)
+    args: list[str] = Field(default_factory=list, max_length=20)
+
+@app.get("/api/languages", dependencies=[Depends(require_access_token)])
+def get_languages():
+    return {"languages": [{"id": key, "name": key.upper(), "version": value[1]} for key, value in RUN_LANGUAGES.items()]}
+
+@app.post("/api/run", dependencies=[Depends(require_access_token)])
+def run_code(request: RunRequest):
+    selected = RUN_LANGUAGES.get(request.language.lower())
+    if not selected:
+        raise HTTPException(status_code=400, detail="Unsupported language.")
+    if not request.code.strip():
+        raise HTTPException(status_code=400, detail="Write some code before running.")
+    payload = {
+        "language": selected[0],
+        "version": selected[1],
+        "files": [{"content": request.code}],
+        "stdin": request.stdin,
+        "args": request.args,
+        "compile_timeout": 10000,
+        "run_timeout": 5000,
+        "compile_memory_limit": 128000000,
+        "run_memory_limit": 128000000,
+    }
+    try:
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            PISTON_API, data=data,
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=18) as response:
+            result = json.loads(response.read(200_000).decode("utf-8"))
+        compile_result = result.get("compile") or {}
+        run_result = result.get("run") or {}
+        return {
+            "language": request.language,
+            "version": selected[1],
+            "output": (run_result.get("output") or "")[:20_000],
+            "stderr": (run_result.get("stderr") or "")[:10_000],
+            "compile_output": (compile_result.get("output") or "")[:10_000],
+            "code": run_result.get("code"),
+            "signal": run_result.get("signal"),
+            "status": "success" if run_result.get("code", 1) == 0 and not compile_result.get("stderr") else "error",
+            "execution_ms": run_result.get("wall_time"),
+        }
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Code runner returned HTTP {exc.code}.")
+    except (urllib.error.URLError, TimeoutError):
+        raise HTTPException(status_code=503, detail="Code runner is temporarily unavailable. Try again shortly.")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(status_code=502, detail="Code runner returned an invalid response.")
+
 @app.get("/api/health")
 def health():
     return {
